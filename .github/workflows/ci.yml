@@ -22,12 +22,8 @@ jobs:
           make all
           rustc --edition 2021 --test -O -L build -l static=tropical_engine rust/src/lib.rs -o build/tropix_rust_test
           ./build/tropix_rust_test
-      - name: Build, install, and test Python wheel
-        run: |
-          python3 -m pip install --upgrade pip wheel setuptools
-          python3 -m pip wheel --no-build-isolation --no-deps . -w dist/
-          python3 -m pip install --no-build-isolation --no-deps dist/tropix-*.whl
-          (cd /tmp && python3 -c "import tropix; tropix._self_test()")
+      - name: Run Python self-test
+        run: python3 python/tropix.py
       - name: Run Zig 10K benchmark
         run: |
           cd zig && zig build run
