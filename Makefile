@@ -1,5 +1,7 @@
 CC ?= gcc
 AR ?= ar
+RUSTC ?= rustc
+ZIG ?= zig
 CFLAGS ?= -O3 -Wall -Wextra -Werror -std=c11 -Iinclude
 
 all: build/libtropical_engine.a
@@ -10,8 +12,9 @@ build/libtropical_engine.a: src/tropical_engine.c include/tropical_engine.h
 	$(AR) rcs $@ build/tropical_engine.o
 
 test: build/libtropical_engine.a
-	cd rust && cargo test --release
-	cd zig && zig build run
+	$(RUSTC) --edition 2021 --test -O -L build -l static=tropical_engine rust/src/lib.rs -o build/tropix_rust_test
+	./build/tropix_rust_test
+	cd zig && $(ZIG) build run
 
 dist: build/libtropical_engine.a
 	mkdir -p dist
