@@ -33,10 +33,19 @@ let edges = [
 let mut dist = [f64::INFINITY; 3];
 let iters = solve_shortest_paths(&mut backing, 16, 32, 3, &edges, 0, &mut dist).unwrap();
 assert_eq!(dist, [0.0, 3.0, 2.0]);
+```
+
+### Zig (`0.14+`)
+```zig
 var backing: [4096]u8 align(64) = [_]u8{0} ** 4096;
 var arena = TopologyArena{};
 _ = topology_arena_init(&arena, &backing, backing.len, 16, 32);
 _ = topology_ingest_raw(&arena, &edges, edges.len, 3);
 const iters = topology_solve_tropical(&arena, 0);
+```
+
+## Build & Test
+```bash
 make test
 make dist
+```
