@@ -40,13 +40,13 @@ def _default_lib_path() -> Path:
     if env:
         return Path(env)
 
-    spec = importlib.util.find_spec("tropix._tropical_engine")
-    if spec is not None and spec.origin:
-        origin = Path(spec.origin)
-        if origin.exists():
-            return origin
+    pkg_dir = Path(__file__).resolve().parent
+    for name in ("libtropical_engine.so", "libtropical_engine.dylib", "tropical_engine.dll"):
+        candidate = pkg_dir / name
+        if candidate.exists():
+            return candidate
 
-    repo_root = Path(__file__).resolve().parent.parent
+    repo_root = pkg_dir.parent.parent
     for name in ("libtropical_engine.so", "libtropical_engine.dylib", "tropical_engine.dll"):
         candidate = repo_root / "build" / name
         if candidate.exists():
