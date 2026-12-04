@@ -1,11 +1,12 @@
 /* ============================================================================
-- TOPOLOGICAL TROPICAL ENGINE (C11, Zero-Heap, Cache-Line Aligned)
-- ============================================================================
-- Invariants:
--   1. All buffers reside inside a single caller-owned 64-byte aligned arena.
--   2. Zero calls to malloc, calloc, realloc, or free occur in any execution path.
--   3. Every wire record is an exact 16-byte little-endian tuple (u, v, weight).
-- ============================================================================ */
+ * TOPOLOGICAL TROPICAL ENGINE (C11, Zero-Heap, Cache-Line Aligned, AVX2)
+ * ============================================================================
+ * Invariants:
+ *   1. All buffers reside inside a single caller-owned 64-byte aligned arena.
+ *   2. Zero calls to malloc, calloc, realloc, or free occur in any execution path.
+ *   3. Every wire record is an exact 16-byte little-endian tuple (u, v, weight).
+ *   4. Optional AVX2 SIMD relaxation dispatches at runtime with C11 fallback.
+ * ============================================================================ */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -13,15 +14,19 @@
 #include <string.h>
 #include <stdio.h>
 
-/* Architectural alignment constant matching standard 64-byte L1 cache lines. */
+#if !defined(TROPIX_NO_AVX2) && (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#define TROPIX_HAS_X86_AVX2_DISPATCH 1
+#else
+#define TROPIX_HAS_X86_AVX2_DISPATCH 0
+#endif
+
 #define CACHE_LINE_BYTES 64u
 
-/* Round byte count up to the nearest 64-byte cache-line boundary. */
 static inline size_t align_up_64(size_t n) {
     return (n + (CACHE_LINE_BYTES - 1u)) & ~(size_t)(CACHE_LINE_BYTES - 1u);
 }
 
-/* Packed 16-byte raw ingestion record: (source: u32, target: u32, weight: f64). */
 typedef struct {
     uint32_t u;
     uint32_t v;
@@ -30,21 +35,40 @@ typedef struct {
 
 _Static_assert(sizeof(RawEdgeRecord) == 16u, "RawEdgeRecord must be exactly 16 bytes");
 
-/* Opaque flat arena handle binding contiguous CSR and tropical state arrays. */
 typedef struct {
     uint32_t  max_vertices;
     uint32_t  max_edges;
     uint32_t  vertex_count;
     uint32_t  edge_count;
-    uint32_t *row_ptr;     /* Length: max_vertices + 1 (64B aligned) */
-    uint32_t *scratch_ptr; /* Length: max_vertices + 1 (64B aligned) */
-    uint32_t *col_idx;     /* Length: max_edges        (64B aligned) */
-    double   *weights;     /* Length: max_edges        (64B aligned) */
-    double   *dist;        /* Length: max_vertices     (64B aligned) */
+    uint32_t *row_ptr;
+    uint32_t *scratch_ptr;
+    uint32_t *col_idx;
+    double   *weights;
+    double   *dist;
 } TopologyArena;
 
-/* Compute exact deterministic byte footprint required for (max_v, max_e).
-- Returns 0 on invalid parameters or integer overflow. */
+int topology_cpu_has_avx2(void) {
+#if TROPIX_HAS_X86_AVX2_DISPATCH
+    unsigned int eax, ebx, ecx, edx;
+    __asm__ __volatile__("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1), "c"(0));
+    /* Check OSXSAVE (ECX bit 27) and AVX (ECX bit 28) */
+    if ((ecx & ((1u << 27) | (1u << 28))) != ((1u << 27) | (1u << 28))) {
+        return 0;
+    }
+    unsigned int xcr0_lo, xcr0_hi;
+    __asm__ __volatile__("xgetbv" : "=a"(xcr0_lo), "=d"(xcr0_hi) : "c"(0));
+    /* Verify OS saves XMM (bit 1) and YMM (bit 2) state */
+    if ((xcr0_lo & 0x6u) != 0x6u) {
+        return 0;
+    }
+    __asm__ __volatile__("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(7), "c"(0));
+    /* Check AVX2 (EBX bit 5) */
+    return (ebx & (1u << 5)) ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
 size_t topology_arena_required_bytes(uint32_t max_v, uint32_t max_e) {
     if (max_v == 0u || max_v > (uint32_t)INT32_MAX) {
         return 0u;
@@ -80,8 +104,6 @@ size_t topology_arena_required_bytes(uint32_t max_v, uint32_t max_e) {
     return total;
 }
 
-/* Bind caller-supplied 64-byte aligned backing memory into a TopologyArena.
-- Returns 0 on success, -1 if backing_mem is NULL, unaligned, or undersized. */
 int topology_arena_init(
     TopologyArena *arena,
     void          *backing_mem,
@@ -124,9 +146,6 @@ int topology_arena_init(
     return 0;
 }
 
-/* Uncoupled Ingestion Morphism:
-- Validates raw 16-byte records and constructs canonical CSR layout in two
-- linear passes without heap allocation. Returns 0 on success, -1 on domain error. */
 int topology_ingest_raw(
     TopologyArena       *arena,
     const RawEdgeRecord *records,
@@ -143,10 +162,8 @@ int topology_ingest_raw(
     arena->vertex_count = 0u;
     arena->edge_count   = 0u;
 
-    /* Zero degree counters: row_ptr[0..vertex_count] = 0 */
     memset(arena->row_ptr, 0, ((size_t)vertex_count + 1u) * sizeof(uint32_t));
 
-    /* Pass 1: Validate invariants and accumulate out-degrees at row_ptr[u + 1]. */
     for (uint32_t i = 0u; i < record_count; ++i) {
         RawEdgeRecord rec;
         memcpy(&rec, &records[i], sizeof(RawEdgeRecord));
@@ -156,15 +173,12 @@ int topology_ingest_raw(
         arena->row_ptr[rec.u + 1u] += 1u;
     }
 
-    /* Prefix sum: transform out-degrees into CSR row start offsets. */
     for (uint32_t u = 0u; u < vertex_count; ++u) {
         arena->row_ptr[u + 1u] += arena->row_ptr[u];
     }
 
-    /* Copy row_ptr into scratch_ptr as write cursors for Pass 2 scatter. */
     memcpy(arena->scratch_ptr, arena->row_ptr, ((size_t)vertex_count + 1u) * sizeof(uint32_t));
 
-    /* Pass 2: Scatter target indices and weights into contiguous CSR slices. */
     for (uint32_t i = 0u; i < record_count; ++i) {
         RawEdgeRecord rec;
         memcpy(&rec, &records[i], sizeof(RawEdgeRecord));
@@ -179,9 +193,110 @@ int topology_ingest_raw(
     return 0;
 }
 
-/* Tropical Semiring Fixed-Point Solver:
-- Computes shortest paths from source_vertex under (R U {+inf}, min, +).
-- Returns iteration count >= 1 on convergence, or -1 if a negative cycle exists. */
+/* Portable C11 scalar relaxation sweep */
+static uint32_t relax_sweep_scalar(
+    const uint32_t * restrict row_ptr,
+    const uint32_t * restrict col_idx,
+    const double   * restrict weights,
+    double         * restrict dist,
+    uint32_t                  n
+) {
+    uint32_t changed = 0u;
+
+    for (uint32_t u = 0u; u < n; ++u) {
+        const double du = dist[u];
+        if (isinf(du) && du > 0.0) {
+            continue;
+        }
+
+        const uint32_t start = row_ptr[u];
+        const uint32_t end   = row_ptr[u + 1u];
+
+        for (uint32_t e = start; e < end; ++e) {
+            const uint32_t v        = col_idx[e];
+            const double   cand     = du + weights[e];
+            const double   old      = dist[v];
+            const uint32_t improved = (cand < old) ? 1u : 0u;
+            dist[v] = improved ? cand : old;
+            changed |= improved;
+        }
+    }
+
+    return changed;
+}
+
+#if TROPIX_HAS_X86_AVX2_DISPATCH
+/* AVX2 4-wide f64 SIMD relaxation sweep with hazard-safe neighbor scatter */
+__attribute__((target("avx2")))
+static uint32_t relax_sweep_avx2(
+    const uint32_t * restrict row_ptr,
+    const uint32_t * restrict col_idx,
+    const double   * restrict weights,
+    double         * restrict dist,
+    uint32_t                  n
+) {
+    uint32_t changed = 0u;
+
+    for (uint32_t u = 0u; u < n; ++u) {
+        const double du = dist[u];
+        if (isinf(du) && du > 0.0) {
+            continue;
+        }
+
+        const uint32_t start = row_ptr[u];
+        const uint32_t end   = row_ptr[u + 1u];
+        uint32_t       e     = start;
+
+        if (end - start >= 4u) {
+            const __m256d v_du = _mm256_set1_pd(du);
+
+            for (; e + 4u <= end; e += 4u) {
+                const __m128i v_idx  = _mm_loadu_si128((const __m128i *)(col_idx + e));
+                const __m256d v_w    = _mm256_loadu_pd(weights + e);
+                const __m256d v_cand = _mm256_add_pd(v_du, v_w);
+                const __m256d v_old  = _mm256_i32gather_pd(dist, v_idx, 8);
+                const __m256d v_cmp  = _mm256_cmp_pd(v_cand, v_old, _CMP_LT_OQ);
+                const int     mask   = _mm256_movemask_pd(v_cmp);
+
+                if (mask != 0) {
+                    double cand_buf[4] __attribute__((aligned(32)));
+                    _mm256_store_pd(cand_buf, v_cand);
+
+                    if (mask & 1) {
+                        uint32_t v0 = col_idx[e + 0u];
+                        if (cand_buf[0] < dist[v0]) dist[v0] = cand_buf[0];
+                    }
+                    if (mask & 2) {
+                        uint32_t v1 = col_idx[e + 1u];
+                        if (cand_buf[1] < dist[v1]) dist[v1] = cand_buf[1];
+                    }
+                    if (mask & 4) {
+                        uint32_t v2 = col_idx[e + 2u];
+                        if (cand_buf[2] < dist[v2]) dist[v2] = cand_buf[2];
+                    }
+                    if (mask & 8) {
+                        uint32_t v3 = col_idx[e + 3u];
+                        if (cand_buf[3] < dist[v3]) dist[v3] = cand_buf[3];
+                    }
+                    changed = 1u;
+                }
+            }
+        }
+
+        for (; e < end; ++e) {
+            const uint32_t v        = col_idx[e];
+            const double   cand     = du + weights[e];
+            const double   old      = dist[v];
+            const uint32_t improved = (cand < old) ? 1u : 0u;
+            dist[v] = improved ? cand : old;
+            changed |= improved;
+        }
+    }
+
+    return changed;
+}
+#endif
+
 int topology_solve_tropical(TopologyArena *arena, uint32_t source_vertex) {
     if (!arena || source_vertex >= arena->vertex_count) {
         return -1;
@@ -193,46 +308,32 @@ int topology_solve_tropical(TopologyArena *arena, uint32_t source_vertex) {
     }
     arena->dist[source_vertex] = 0.0;
 
-    /* At most (N - 1) relaxation sweeps are needed for convergence;
-- an N-th sweep with mutations proves a negative-weight cycle. */
+#if TROPIX_HAS_X86_AVX2_DISPATCH
+    const int use_avx2 = topology_cpu_has_avx2();
+#endif
+
     for (uint32_t iter = 1u; iter <= n; ++iter) {
-        uint32_t changed = 0u;
-
-        for (uint32_t u = 0u; u < n; ++u) {
-            const double du = arena->dist[u];
-            if (isinf(du) && du > 0.0) {
-                continue;
-            }
-
-            const uint32_t start = arena->row_ptr[u];
-            const uint32_t end   = arena->row_ptr[u + 1u];
-
-            for (uint32_t e = start; e < end; ++e) {
-                const uint32_t v    = arena->col_idx[e];
-                const double   cand = du + arena->weights[e];
-                const double   old  = arena->dist[v];
-
-                /* Branchless tropical addition (min) via conditional selection. */
-                const uint32_t improved = (cand < old) ? 1u : 0u;
-                arena->dist[v] = improved ? cand : old;
-                changed |= improved;
-            }
+        uint32_t changed;
+#if TROPIX_HAS_X86_AVX2_DISPATCH
+        if (use_avx2) {
+            changed = relax_sweep_avx2(arena->row_ptr, arena->col_idx, arena->weights, arena->dist, n);
+        } else {
+            changed = relax_sweep_scalar(arena->row_ptr, arena->col_idx, arena->weights, arena->dist, n);
         }
+#else
+        changed = relax_sweep_scalar(arena->row_ptr, arena->col_idx, arena->weights, arena->dist, n);
+#endif
 
         if (changed == 0u) {
             return (int)iter;
         }
         if (iter == n) {
-            return -1; /* Negative-weight cycle detected */
+            return -1;
         }
     }
 
     return -1;
 }
-
-/* ============================================================================
-- Persistence Helpers (Raw Wire Dump & Zero-Parse Arena Snapshot)
-- ============================================================================ */
 
 typedef struct {
     uint32_t max_vertices;

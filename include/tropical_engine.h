@@ -26,6 +26,7 @@ typedef struct {
     double   *dist;
 } TopologyArena;
 
+int    topology_cpu_has_avx2(void);
 size_t topology_arena_required_bytes(uint32_t max_v, uint32_t max_e);
 int    topology_arena_init(TopologyArena *arena, void *backing_mem, size_t backing_bytes, uint32_t max_v, uint32_t max_e);
 int    topology_ingest_raw(TopologyArena *arena, const RawEdgeRecord *records, uint32_t record_count, uint32_t vertex_count);

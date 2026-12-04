@@ -16,7 +16,7 @@
 - **Graph Size:** `10,000` vertices, `50,000` directed edges
 - **Arena Footprint:** `742 KB` (L2 cache resident)
 - **CSR Ingest:** `~300–530 µs`
-- **Tropical SSSP Solve:** `~620–990 µs`
+- **Tropical SSSP Solve:** `~440 µs (AVX2) / ~620 µs (C11 scalar)`
 
 ## Usage
 

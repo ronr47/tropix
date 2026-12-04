@@ -20,7 +20,7 @@ test: build/libtropical_engine.a
 
 dist: build/libtropical_engine.a
 	mkdir -p dist
-	tar --exclude='.zig-cache' --exclude='zig-out' --exclude='target' -czf dist/tropix-v0.1.1-src.tar.gz include src rust zig Makefile README.md LICENSE
+	tar --exclude='.zig-cache' --exclude='zig-out' --exclude='target' -czf dist/tropix-v0.1.2-src.tar.gz include src rust zig Makefile README.md LICENSE
 
 clean:
 	rm -rf build dist zig/zig-out zig/.zig-cache rust/target

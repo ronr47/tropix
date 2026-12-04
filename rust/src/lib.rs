@@ -32,6 +32,7 @@ impl<const N: usize> AlignedArenaBlock<N> {
 }
 
 extern "C" {
+    pub fn topology_cpu_has_avx2() -> i32;
     pub fn topology_arena_required_bytes(max_v: u32, max_e: u32) -> usize;
     pub fn topology_arena_init(arena: *mut TopologyArena, backing_mem: *mut u8, backing_bytes: usize, max_v: u32, max_e: u32) -> i32;
     pub fn topology_ingest_raw(arena: *mut TopologyArena, records: *const RawEdgeRecord, record_count: u32, vertex_count: u32) -> i32;
@@ -109,4 +110,8 @@ mod tests {
         assert_eq!(iters, 3);
         assert_eq!(dist, [0.0, 3.0, 2.0, 5.0]);
     }
+}
+
+pub fn cpu_has_avx2() -> bool {
+    unsafe { topology_cpu_has_avx2() != 0 }
 }

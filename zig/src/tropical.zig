@@ -18,6 +18,7 @@ pub const TopologyArena = extern struct {
     dist: ?[*]f64 = null,
 };
 
+pub extern "c" fn topology_cpu_has_avx2() c_int;
 pub extern "c" fn topology_arena_required_bytes(max_v: u32, max_e: u32) usize;
 pub extern "c" fn topology_arena_init(
     arena: *TopologyArena,
