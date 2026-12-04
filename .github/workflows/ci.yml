@@ -14,14 +14,13 @@ jobs:
       - uses: mlugg/setup-zig@v1
         with:
           version: 0.14.1
-      - name: Build C11 library & run Rust tests
+      - name: Build C11 libraries & run Rust unit tests
         run: |
           make all
           rustc --edition 2021 --test -O -L build -l static=tropical_engine rust/src/lib.rs -o build/tropix_rust_test
           ./build/tropix_rust_test
       - name: Run Python zero-copy ctypes suite
         run: |
-          make all
           python3 python/tropix.py
       - name: Run Zig 10K benchmark
         run: |
