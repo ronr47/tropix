@@ -1,3 +1,5 @@
+.PHONY: all test dist clean
+
 CC ?= gcc
 AR ?= ar
 RUSTC ?= rustc
