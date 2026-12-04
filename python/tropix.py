@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import ctypes
+import importlib.util
 import math
 import os
 from pathlib import Path
-from typing import Iterable, Sequence, Tuple
+from typing import Sequence, Tuple
 
 
 class RawEdgeRecord(ctypes.Structure):
@@ -38,6 +39,13 @@ def _default_lib_path() -> Path:
     env = os.environ.get("TROPIX_LIB")
     if env:
         return Path(env)
+
+    spec = importlib.util.find_spec("tropix._tropical_engine")
+    if spec is not None and spec.origin:
+        origin = Path(spec.origin)
+        if origin.exists():
+            return origin
+
     repo_root = Path(__file__).resolve().parent.parent
     for name in ("libtropical_engine.so", "libtropical_engine.dylib", "tropical_engine.dll"):
         candidate = repo_root / "build" / name
@@ -47,7 +55,7 @@ def _default_lib_path() -> Path:
 
 
 class TropixEngine:
-    """Thin ctypes handle around libtropical_engine.so."""
+    """Thin ctypes handle around libtropical_engine."""
 
     def __init__(self, lib_path: str | Path | None = None) -> None:
         path = Path(lib_path) if lib_path is not None else _default_lib_path()
@@ -117,7 +125,6 @@ class ZeroCopyArena:
         self.max_e = max_e
         self.arena_bytes = self.engine.required_bytes(max_v, max_e)
 
-        # Over-allocate by 64 bytes and align base pointer to a 64B cache-line boundary
         self._raw_storage = (ctypes.c_uint8 * (self.arena_bytes + 64))()
         raw_addr = ctypes.addressof(self._raw_storage)
         self.aligned_addr = (raw_addr + 63) & ~63
@@ -136,14 +143,17 @@ class ZeroCopyArena:
             raise RuntimeError("topology_arena_init failed")
 
     def ingest_buffer(self, buf: ctypes.Array | memoryview | bytearray, record_count: int, vertex_count: int) -> None:
-        """Zero-copy ingestion from any contiguous 16-byte (u32, u32, f64) buffer."""
         if isinstance(buf, ctypes.Array):
             ptr = ctypes.c_void_p(ctypes.addressof(buf))
         else:
             mv = memoryview(buf)
             if not mv.c_contiguous or mv.nbytes < record_count * 16:
                 raise ValueError("Buffer must be C-contiguous and at least record_count * 16 bytes")
-            char_buf = (ctypes.c_char * mv.nbytes).from_buffer(mv) if not mv.readonly else (ctypes.c_char * mv.nbytes).from_buffer_copy(mv)
+            char_buf = (
+                (ctypes.c_char * mv.nbytes).from_buffer(mv)
+                if not mv.readonly
+                else (ctypes.c_char * mv.nbytes).from_buffer_copy(mv)
+            )
             ptr = ctypes.c_void_p(ctypes.addressof(char_buf))
 
         rc = self.engine.lib.topology_ingest_raw(
@@ -156,13 +166,11 @@ class ZeroCopyArena:
             raise ValueError("topology_ingest_raw rejected graph domain or bounds")
 
     def ingest_edges(self, edges: Sequence[Tuple[int, int, float]], vertex_count: int) -> None:
-        """Pack edge tuples into a contiguous RawEdgeRecord array and ingest."""
         n = len(edges)
         arr = (RawEdgeRecord * n)(*(RawEdgeRecord(u, v, w) for u, v, w in edges))
         self.ingest_buffer(arr, n, vertex_count)
 
     def solve(self, source_vertex: int) -> int:
-        """Solve tropical SSSP from source_vertex. Raises ValueError on negative cycle."""
         iters = int(self.engine.lib.topology_solve_tropical(ctypes.byref(self.arena), source_vertex))
         if iters < 0:
             raise ValueError("Negative-weight cycle detected or invalid source vertex")
@@ -170,7 +178,6 @@ class ZeroCopyArena:
 
     @property
     def dist_view(self) -> ctypes.Array:
-        """Zero-copy ctypes c_double array backed directly by arena->dist."""
         n = int(self.arena.vertex_count)
         addr = ctypes.addressof(self.arena.dist.contents)
         return (ctypes.c_double * n).from_address(addr)
@@ -214,14 +221,12 @@ def _self_test() -> None:
     assert iters == 3, f"Expected 3 iters, got {iters}"
     assert dist == [0.0, 3.0, 2.0, 5.0], f"Unexpected dist: {dist}"
 
-    # Verify zero-copy pointer identity & snapshot round-trip
     with tempfile.NamedTemporaryFile(suffix=".snap") as tmp:
         arena.save_snapshot(tmp.name)
         arena2 = ZeroCopyArena(max_v=16, max_e=32, engine=eng)
         arena2.load_snapshot(tmp.name)
         assert list(arena2.dist_view) == [0.0, 3.0, 2.0, 5.0]
 
-    # Verify negative-cycle detection
     neg_arena = ZeroCopyArena(max_v=4, max_e=8, engine=eng)
     neg_arena.ingest_edges([(0, 1, 1.0), (1, 2, -3.0), (2, 0, 1.0)], vertex_count=3)
     try:
@@ -230,7 +235,6 @@ def _self_test() -> None:
     except ValueError:
         pass
 
-    # 10,000-vertex / 50,000-edge zero-copy benchmark
     max_v, max_e = 10_000, 50_000
     bench = ZeroCopyArena(max_v=max_v, max_e=max_e, engine=eng)
     raw_edges = (RawEdgeRecord * max_e)()

@@ -5,7 +5,8 @@ AR ?= ar
 RUSTC ?= rustc
 ZIG ?= zig
 PYTHON ?= python3
-CFLAGS ?= -O3 -Wall -Wextra -Werror -std=c11 -Iinclude
+CFLAGS ?= -O3 -Wall -Wextra -Werror -std=c11
+override CFLAGS += -Iinclude
 
 all: build/libtropical_engine.a build/libtropical_engine.so
 
@@ -26,7 +27,7 @@ test: all
 
 dist: all
 	mkdir -p dist
-	tar --exclude='.zig-cache' --exclude='zig-out' --exclude='target' --exclude='__pycache__' -czf dist/tropix-v0.1.2-src.tar.gz include src rust zig python docs Makefile README.md LICENSE
+	tar --exclude='.zig-cache' --exclude='zig-out' --exclude='target' --exclude='__pycache__' --exclude='*.egg-info' -czf dist/tropix-v0.1.2-src.tar.gz include src rust zig python docs pyproject.toml setup.py Makefile README.md LICENSE
 
 clean:
-	rm -rf build dist zig/zig-out zig/.zig-cache rust/target python/__pycache__
+	rm -rf build dist zig/zig-out zig/.zig-cache rust/target python/__pycache__ python/*.egg-info

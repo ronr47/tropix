@@ -3,3 +3,5 @@
 /rust/target/
 /zig/zig-out/
 /zig/.zig-cache/
+__pycache__/
+python/*.egg-info/

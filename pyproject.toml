@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=64.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tropix"
+version = "0.1.2"
+description = "Zero-allocation, 64-byte cache-aligned Tropical Semiring (min, +) graph solver"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+authors = [{ name = "Ron" }]
+keywords = ["tropical-semiring", "shortest-path", "bellman-ford", "csr", "simd", "avx2", "zero-allocation"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/ronr47/tropix"
+Repository = "https://github.com/ronr47/tropix"
+
+[tool.setuptools]
+py-modules = ["tropix"]
+package-dir = { "" = "python" }
