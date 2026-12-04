@@ -1,5 +1,7 @@
 # tropix
 
+[![CI](https://github.com/ronr47/tropix/actions/workflows/ci.yml/badge.svg)](https://github.com/ronr47/tropix/actions/workflows/ci.yml)
+
 **Zero-allocation, cache-line aligned (64B) Tropical Semiring $(\min, +)$ graph solver in C11 with native Rust and Zig FFI bindings.**
 
 `tropix` packs Compressed Sparse Row (CSR) adjacency arrays, scratch counters, edge weights, and shortest-path distance buffers into a single caller-supplied 64-byte aligned memory block. After `topology_arena_init`, **zero heap allocations** occur during ingestion, solving, negative-cycle detection, or binary snapshot serialization.
@@ -13,14 +15,28 @@
 ## Benchmark (Intel Lunar Lake x86_64)
 - **Graph Size:** `10,000` vertices, `50,000` directed edges
 - **Arena Footprint:** `742 KB` (L2 cache resident)
-- **CSR Ingest:** `~300 µs`
-- **Tropical SSSP Solve:** `~620 µs`
+- **CSR Ingest:** `~300–530 µs`
+- **Tropical SSSP Solve:** `~620–990 µs`
 
-## Quickstart
+## Usage
 
-```bash
-# Build C11 static library, run Rust unit tests, and run the Zig 10K benchmark
+### Rust (`no_std`-compatible FFI)
+```rust
+use tropix::{solve_shortest_paths, AlignedArenaBlock, RawEdgeRecord};
+
+let mut backing = AlignedArenaBlock::<4096>::zeroed();
+let edges = [
+    RawEdgeRecord { u: 0, v: 1, w: 4.0 },
+    RawEdgeRecord { u: 0, v: 2, w: 2.0 },
+    RawEdgeRecord { u: 2, v: 1, w: 1.0 },
+];
+let mut dist = [f64::INFINITY; 3];
+let iters = solve_shortest_paths(&mut backing, 16, 32, 3, &edges, 0, &mut dist).unwrap();
+assert_eq!(dist, [0.0, 3.0, 2.0]);
+var backing: [4096]u8 align(64) = [_]u8{0} ** 4096;
+var arena = TopologyArena{};
+_ = topology_arena_init(&arena, &backing, backing.len, 16, 32);
+_ = topology_ingest_raw(&arena, &edges, edges.len, 3);
+const iters = topology_solve_tropical(&arena, 0);
 make test
-
-# Package release tarball
 make dist
