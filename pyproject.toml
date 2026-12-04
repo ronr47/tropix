@@ -29,6 +29,5 @@ dependencies = []
 Homepage = "https://github.com/ronr47/tropix"
 Repository = "https://github.com/ronr47/tropix"
 
-[tool.setuptools]
-py-modules = ["tropix"]
-package-dir = { "" = "python" }
+[tool.setuptools.packages.find]
+where = ["python"]
