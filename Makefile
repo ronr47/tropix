@@ -26,7 +26,7 @@ test: all
 
 dist: all
 	mkdir -p dist
-	tar --exclude='.zig-cache' --exclude='zig-out' --exclude='target' --exclude='__pycache__' -czf dist/tropix-v0.1.2-src.tar.gz include src rust zig python Makefile README.md LICENSE
+	tar --exclude='.zig-cache' --exclude='zig-out' --exclude='target' --exclude='__pycache__' -czf dist/tropix-v0.1.2-src.tar.gz include src rust zig python docs Makefile README.md LICENSE
 
 clean:
 	rm -rf build dist zig/zig-out zig/.zig-cache rust/target python/__pycache__
