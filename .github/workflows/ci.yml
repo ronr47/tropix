@@ -26,7 +26,7 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip wheel setuptools
           python3 -m pip wheel --no-build-isolation --no-deps . -w dist/
-          python3 -m pip install --no-build-isolation --no-deps dist/tropix-*.whl
+          python3 -m pip install --no-build-isolation --no-deps "$(pwd)"/dist/tropix-*.whl
           (cd /tmp && python3 -c "import tropix; tropix._self_test()")
       - name: Run Zig 10K benchmark
         run: |
