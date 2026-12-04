@@ -1,0 +1,10 @@
+[package]
+name = "tropix"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-allocation 64-byte aligned tropical semiring shortest-path & negative-cycle solver"
+license = "MIT"
+
+[lib]
+name = "tropix"
+path = "src/lib.rs"
